@@ -96,6 +96,9 @@ namespace WhosHome.Server.Data.Migrations
                     b.Property<double?>("LastLongitude")
                         .HasColumnType("REAL");
 
+                    b.Property<long?>("LastSeenUtc")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("LastState")
                         .HasColumnType("INTEGER");
 
