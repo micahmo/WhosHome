@@ -163,6 +163,9 @@ namespace WhosHome.Server.Data.Migrations
                     b.Property<long>("ReportedUtc")
                         .HasColumnType("INTEGER");
 
+                    b.Property<double?>("SpeedMetersPerSecond")
+                        .HasColumnType("REAL");
+
                     b.Property<double?>("TravelSeconds")
                         .HasColumnType("REAL");
 
