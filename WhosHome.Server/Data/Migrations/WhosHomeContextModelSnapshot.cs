@@ -90,6 +90,9 @@ namespace WhosHome.Server.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
+                    b.Property<long?>("LastFixUtc")
+                        .HasColumnType("INTEGER");
+
                     b.Property<double?>("LastLatitude")
                         .HasColumnType("REAL");
 
@@ -122,6 +125,12 @@ namespace WhosHome.Server.Data.Migrations
 
                     b.Property<int>("SortOrder")
                         .HasColumnType("INTEGER");
+
+                    b.Property<double?>("StationaryLatitude")
+                        .HasColumnType("REAL");
+
+                    b.Property<double?>("StationaryLongitude")
+                        .HasColumnType("REAL");
 
                     b.Property<long?>("StationarySinceUtc")
                         .HasColumnType("INTEGER");
