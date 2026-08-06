@@ -160,6 +160,9 @@ namespace WhosHome.Server.Data.Migrations
                     b.Property<double>("DistanceMeters")
                         .HasColumnType("REAL");
 
+                    b.Property<bool?>("IsCharging")
+                        .HasColumnType("INTEGER");
+
                     b.Property<double?>("MovedMeters")
                         .HasColumnType("REAL");
 
