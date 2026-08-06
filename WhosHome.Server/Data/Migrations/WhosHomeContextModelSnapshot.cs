@@ -120,6 +120,9 @@ namespace WhosHome.Server.Data.Migrations
                     b.Property<long?>("SetupTokenExpiresUtc")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long?>("StationarySinceUtc")
                         .HasColumnType("INTEGER");
 
