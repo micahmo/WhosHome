@@ -175,6 +175,9 @@ namespace WhosHome.Server.Data.Migrations
                     b.Property<double?>("SpeedMetersPerSecond")
                         .HasColumnType("REAL");
 
+                    b.Property<double?>("TravelMeters")
+                        .HasColumnType("REAL");
+
                     b.Property<double?>("TravelSeconds")
                         .HasColumnType("REAL");
 
