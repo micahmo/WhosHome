@@ -67,6 +67,7 @@ builder.Services.AddDbContext<WhosHomeContext>(dbContextOptions =>
     dbContextOptions.UseSqlite($"Data Source={databasePath}"));
 builder.Services.AddScoped<PresenceService>();
 builder.Services.AddSingleton<PresenceBroadcaster>();
+builder.Services.AddSingleton<CompanionMemory>();
 builder.Services.AddHostedService<RetentionService>();
 
 // Web push needs a stable VAPID keypair. Generated on first run and kept on the volume, because

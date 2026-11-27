@@ -35,6 +35,10 @@ export interface PresenceView {
   ageSeconds: number | null
   /** The device has gone quiet entirely, heartbeats included, so the state shown is history. */
   isStale: boolean
+  /** Everyone out at the same place as this person, in board order. Empty at home. */
+  togetherWith: string[]
+  /** Which group of people out together this is, from zero in board order, for the chip's color. */
+  togetherGroup: number | null
   batteryPercent: number | null
   /** Whether the phone was charging. Null when the device did not say. */
   isCharging: boolean | null

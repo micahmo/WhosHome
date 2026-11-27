@@ -26,6 +26,11 @@
   --nearby: #e0a93b;
   --away: #529fe0;
 
+  /* Groups of people out together. Kept clear of the three state colors above, so a chip can never
+     be read as a state, and of red. */
+  --together-0: #a48cf0;
+  --together-1: #e58ab8;
+
   /* Errors and destructive actions. Separate from the state colours, which it has no relationship
      to: it only ever looked like one because both wanted the same red. */
   --danger: #e0655b;

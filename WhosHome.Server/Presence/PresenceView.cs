@@ -67,6 +67,15 @@ public sealed record PresenceView
     /// tracking switched off, an app update, or a reboot it did not survive.</summary>
     public required bool IsStale { get; init; }
 
+    /// <summary>Everyone out at the same place as this person, in board order, or empty. Never set at
+    /// home, where the state already says who is there together.</summary>
+    public IReadOnlyList<string> TogetherWith { get; init; } = [];
+
+    /// <summary>Which group of people out together this person belongs to, numbered from zero in
+    /// board order, so the cards of one group can share a color. Null when <see cref="TogetherWith"/>
+    /// is empty.</summary>
+    public int? TogetherGroup { get; init; }
+
     public double? BatteryPercent { get; init; }
 
     /// <summary>Whether the phone was charging when it last reported. Null when the device did not

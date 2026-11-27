@@ -21,6 +21,11 @@
     onTogglePerson?: (preference: NotificationPreference) => void
   } = $props()
 
+  function togetherTitle(names: string[]): string {
+    const list = names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+    return `Together with ${list}`
+  }
+
   function preferenceFor(personId: number): NotificationPreference | undefined {
     return preferences.find((preference) => preference.personId === personId)
   }
@@ -65,6 +70,21 @@
         <span class="who">
           <span class="dot"></span>
           <span class="name">{person.name}</span>
+          <!-- A hint, not a headline: small and faint so it never competes with the name or the
+               state. The color pairs up a group when there is more than one. Two colors cover any
+               household this is meant for; a third group would share the first one's. -->
+          {#if person.togetherGroup !== null}
+            <span
+              class="together"
+              data-group={person.togetherGroup % 2}
+              title={togetherTitle(person.togetherWith)}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="9" cy="7" r="4" />
+                <path d="M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M16 3.13a4 4 0 0 1 0 7.75M21 21v-2a4 4 0 0 0-3-3.85" />
+              </svg>together
+            </span>
+          {/if}
         </span>
 
         {#if preference && onTogglePerson}
@@ -234,6 +254,33 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .together {
+    --group: var(--together-0);
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25em;
+    padding: 0.1em 0.5em;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    color: color-mix(in srgb, var(--group) 80%, var(--muted));
+    background: color-mix(in srgb, var(--group) 12%, transparent);
+  }
+
+  .together[data-group='1'] {
+    --group: var(--together-1);
+  }
+
+  .together svg {
+    width: 1em;
+    height: 1em;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   /* Small and clearly bounded, because this sits on a screen meant for glancing at and a

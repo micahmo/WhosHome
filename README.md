@@ -24,6 +24,7 @@ needs a second install and there is nothing to publish to a store.
 - **How long they have been home**, or **how long they have been out** since they left
 - **How long they have been stopped** wherever they are, or **On the move** when they are travelling
 - **How long ago their phone last checked in**, and its battery, with a bolt when it is charging
+- A small **together** tag when people are out at the same place, colored to match whoever they are with
 - A bell to choose whether you are notified about that person
 
 Notifications arrive when someone gets close, gets home, or leaves. Everyone picks who they hear

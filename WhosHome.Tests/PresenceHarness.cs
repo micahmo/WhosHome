@@ -95,7 +95,7 @@ internal sealed class PresenceHarness : IAsyncDisposable
         return new PresenceHarness(
             connection,
             context,
-            new PresenceService(context, routing, wrapped, clock),
+            new PresenceService(context, routing, wrapped, clock, new CompanionMemory()),
             clock,
             person,
             options);
@@ -110,8 +110,35 @@ internal sealed class PresenceHarness : IAsyncDisposable
         double accuracyMeters = 5,
         TimeSpan recordedAgo = default)
     {
+        return FixForAsync(Person, metresFromHome, speedMetersPerSecond, accuracyMeters, recordedAgo);
+    }
+
+    /// <summary>A second household member, for scenarios about more than one person. Added after
+    /// the harness's own person, so they follow it in board order.</summary>
+    public async Task<Person> AddPersonAsync(string name)
+    {
+        Person person = new()
+        {
+            Name = name,
+            DeviceId = $"device-{name}",
+            CreatedUtc = Clock.GetUtcNow(),
+        };
+        _context.People.Add(person);
+        await _context.SaveChangesAsync();
+        return person;
+    }
+
+    /// <summary><see cref="FixAsync"/> for any household member. Negative distances are south of
+    /// home, so two people can be the same distance out in opposite directions.</summary>
+    public Task FixForAsync(
+        Person person,
+        double metresFromHome,
+        double speedMetersPerSecond,
+        double accuracyMeters = 5,
+        TimeSpan recordedAgo = default)
+    {
         return Service.RecordAsync(
-            Person,
+            person,
             HomeLatitude + (metresFromHome / MetresPerDegreeLatitude),
             HomeLongitude,
             Clock.GetUtcNow() - recordedAgo,
@@ -150,6 +177,12 @@ internal sealed class PresenceHarness : IAsyncDisposable
     public void Advance(TimeSpan amount)
     {
         Clock.Advance(amount);
+    }
+
+    public async Task<PresenceView> ViewOfAsync(Person person)
+    {
+        IReadOnlyList<PresenceView> views = await Service.GetPresenceAsync(CancellationToken.None);
+        return views.Single(view => view.PersonId == person.Id);
     }
 
     public async Task<PresenceView> ViewAsync()

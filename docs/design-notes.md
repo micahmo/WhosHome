@@ -287,6 +287,35 @@ Check-ins stay on arrival time. The race they are tested against is a heartbeat 
 landing together, which only the server's clock can see, so a check-in has to arrive a full claim
 lifetime after the fix before it counts as the phone saying it has parked.
 
+### Who is out together
+
+Compared from where each phone is, never from distance from home. Distance from home is a radius, so
+two people 24 miles out on opposite sides of town look identical by it; the first version of this
+idea, written outside this project, compared exactly that and would have announced them as together.
+The server already holds each person's latest fix for routing, so it compares those and sends only the
+verdict. Nobody learns where anyone is, only that two people are in the same place.
+
+A position is only as current as what it says about motion. Someone whose last report said they had
+stopped is still there whenever that fix was taken, so two stopped people compare directly however far
+apart their fixes are in time, which with iPhones at rest is routinely several minutes. A moving
+person's position is right only at the moment it was taken, so a moving fix compares against a
+stopped person only if it is newer, and against another moving fix only within a minute of it.
+
+Together means within 150 m, plus the vaguer fix's own accuracy, plus however far the faster of them
+could travel between the two fixes. The last term is what keeps a shared drive together: two phones in
+one car at 30 m/s with fixes 20 seconds apart are 600 m apart on paper.
+
+When the fixes cannot be compared the last verdict stands, so a shared drive does not flicker apart
+the moment one phone goes quiet while the other keeps reporting. It ends on evidence: a comparison
+that comes out apart, someone arriving home, or a card going stale. The verdicts live in memory, so a
+restart forgets them; anyone stopped is compared again immediately, and a drive within a minute.
+
+Home is excluded. The card already says who is there, and "together" would only repeat it. Groups are
+joined through any pair, so three people in one car are one group even when one pair's fixes happen
+not to compare, and they are numbered in board order by their first member, which is what keeps a
+group's color steady while other people come and go. On the card it is a small tag beside the name
+rather than another line: a hint, not information anyone needs to read.
+
 ## Ignoring positions that cannot be trusted
 
 Every report carries the accuracy the device claims. Anything worse than `MaxAccuracyMeters` is

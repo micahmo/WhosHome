@@ -10,7 +10,8 @@ public class PresenceService(
     WhosHomeContext context,
     OsrmClient routing,
     IOptions<WhosHomeOptions> options,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    CompanionMemory companions)
 {
     private readonly WhosHomeOptions _options = options.Value;
 
@@ -178,6 +179,7 @@ public class PresenceService(
             .ToListAsync(cancellationToken);
 
         List<PresenceView> views = new(people.Count);
+        List<CompanionFix?> fixes = new(people.Count);
 
         // A household is a handful of rows, so a query per person is clearer than fighting
         // EF over a grouped "latest per person" translation.
@@ -191,10 +193,115 @@ public class PresenceService(
 
             double? heldTravelSeconds = await HeldTravelSecondsAsync(person, latest, now, cancellationToken);
 
-            views.Add(BuildView(person, latest, heldTravelSeconds, now));
+            PresenceView view = BuildView(person, latest, heldTravelSeconds, now);
+            views.Add(view);
+            fixes.Add(CompanionFixFor(person, latest, view));
         }
 
-        return views;
+        return GroupCompanions(views, fixes);
+    }
+
+    /// <summary>
+    /// The latest fix in the form <see cref="Companions"/> compares, or null for anyone who cannot be
+    /// out with someone right now. Home is excluded because the card already says who is there
+    /// together, and a stale card because its last fix no longer says where anyone is.
+    /// </summary>
+    private CompanionFix? CompanionFixFor(Person person, PositionReport? latest, PresenceView view)
+    {
+        if (latest is null
+            || view.IsStale
+            || view.State is PresenceState.Home or PresenceState.Unknown
+            || person.LastLatitude is null
+            || person.LastLongitude is null)
+        {
+            return null;
+        }
+
+        // The same reading of "stopped" as the dwell line: the last fix said so, or a check-in has
+        // said so since.
+        bool stopped = !IsMoving(latest.SpeedMetersPerSecond, latest.MovedMeters, latest.AccuracyMeters)
+            || CheckedInSinceLastFix(person, latest);
+
+        return new CompanionFix(
+            person.LastLatitude.Value,
+            person.LastLongitude.Value,
+            TakenAt(latest.ReportedUtc, latest.ReceivedUtc),
+            stopped,
+            latest.SpeedMetersPerSecond ?? 0,
+            latest.AccuracyMeters ?? 0);
+    }
+
+    /// <summary>
+    /// Pairs up everyone who is out together and joins the pairs into groups, so three people in one
+    /// car are one group even if one pair's fixes happen not to be comparable. Groups are numbered in
+    /// board order, by their first member, so a group keeps its number, and the card its color, while
+    /// other people come and go.
+    /// </summary>
+    private List<PresenceView> GroupCompanions(List<PresenceView> views, List<CompanionFix?> fixes)
+    {
+        int[] root = Enumerable.Range(0, views.Count).ToArray();
+        int Find(int index) => root[index] == index ? index : root[index] = Find(root[index]);
+
+        for (int i = 0; i < views.Count; i++)
+        {
+            for (int j = i + 1; j < views.Count; j++)
+            {
+                int a = views[i].PersonId;
+                int b = views[j].PersonId;
+
+                if (fixes[i] is not { } first || fixes[j] is not { } second)
+                {
+                    companions.Forget(a, b);
+                    continue;
+                }
+
+                bool together;
+                if (Companions.Compare(first, second) is { } verdict)
+                {
+                    together = verdict;
+                    companions.Remember(a, b, together);
+                }
+                else
+                {
+                    together = companions.Recall(a, b);
+                }
+
+                if (together)
+                {
+                    root[Find(j)] = Find(i);
+                }
+            }
+        }
+
+        Dictionary<int, int> groupNumbers = [];
+        List<PresenceView> grouped = new(views.Count);
+        for (int i = 0; i < views.Count; i++)
+        {
+            List<string> others = [];
+            for (int j = 0; j < views.Count; j++)
+            {
+                if (j != i && Find(j) == Find(i))
+                {
+                    others.Add(views[j].Name);
+                }
+            }
+
+            if (others.Count == 0)
+            {
+                grouped.Add(views[i]);
+                continue;
+            }
+
+            if (!groupNumbers.TryGetValue(Find(i), out int number))
+            {
+                number = groupNumbers.Count;
+                groupNumbers[Find(i)] = number;
+            }
+
+            grouped.Add(views[i] with { TogetherWith = others, TogetherGroup = number });
+        }
+
+        return grouped;
     }
 
     /// <summary>
@@ -293,8 +400,7 @@ public class PresenceService(
         // just earned it. Requiring the gap to exceed the movement claim's own lifetime says what
         // is actually meant: a check-in speaks for the time after we stopped believing the fix,
         // never against a fix we still believe.
-        bool checkedInSinceLastFix =
-            person.LastCheckInUtc > latest.ReceivedUtc + _options.MovingClaimLifetime;
+        bool checkedInSinceLastFix = CheckedInSinceLastFix(person, latest);
 
         // The claim runs from when the fix was taken, not from when it arrived. The last fix of a
         // buffered drive can land minutes after it was taken, and timing the claim from the upload
@@ -396,6 +502,11 @@ public class PresenceService(
     /// Speed between two fixes. Null when there is nothing to measure against, or when the two
     /// arrived in the same instant, which would divide by zero and report an infinite speed.
     /// </summary>
+    private bool CheckedInSinceLastFix(Person person, PositionReport latest)
+    {
+        return person.LastCheckInUtc > latest.ReceivedUtc + _options.MovingClaimLifetime;
+    }
+
     /// <summary>When the phone took a fix, by its own clock, capped at when the fix arrived. The cap
     /// is for a phone clock running fast, which would otherwise date events into the future and
     /// have clocks count up from below zero.</summary>
