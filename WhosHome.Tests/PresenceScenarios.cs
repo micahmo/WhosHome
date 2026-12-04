@@ -596,6 +596,23 @@ public class PresenceScenarios
     }
 
     [Fact]
+    public async Task A_repeated_fix_is_contact_and_not_a_stop()
+    {
+        // The client resends a fix it could not confirm, with the same timestamp. Both iPhones do it,
+        // a hundred or so times a month each, mostly while driving in patchy signal.
+        await using PresenceHarness harness = await PresenceHarness.StartAsync();
+
+        await harness.FixAsync(20_000, speedMetersPerSecond: 15);
+        harness.Advance(TimeSpan.FromSeconds(8));
+        await harness.FixAsync(20_000, speedMetersPerSecond: 15, recordedAgo: TimeSpan.FromSeconds(8));
+
+        PresenceView view = await harness.ViewAsync();
+
+        Assert.True(view.IsMoving);
+        Assert.Equal(harness.Clock.GetUtcNow(), view.LastSeenUtc);
+    }
+
+    [Fact]
     public async Task A_phone_clock_running_ahead_cannot_date_a_stop_into_the_future()
     {
         await using PresenceHarness harness = await PresenceHarness.StartAsync();

@@ -337,6 +337,19 @@ recorded 529 metres of movement that never happened, which corrupted the stop cl
 The rule worth remembering: a fix that cannot resolve `HomeRadiusMeters` must not be allowed to decide
 anything about `HomeRadiusMeters`.
 
+### A repeated fix is not a stop
+
+The client resends a fix when it cannot confirm the upload, with the same timestamp, and the server
+used to store it as a new report. Measured against the original, the copy had moved 0 m, and a fix that
+moved less than its own accuracy reads as stopped. So each repeat briefly took "On the move" off a card,
+and on shared drives it split people who were together: the copy said stopped, the other phone's newest
+fix was already 180 m further on, and the two came out apart for ten seconds until the next real fix.
+Both iPhones do it, roughly a hundred times a month each, mostly while driving in patchy signal.
+
+A fix whose timestamp matches one already recorded for that person is now counted as contact, like a
+fix too vague to use, and changes nothing else. The match is on the device's timestamp because that is
+what the client resends unchanged; arrival time is different for every copy.
+
 ## Check-ins, and why they are logged loudly
 
 Traccar Client has stop detection on by default, so a stationary phone stops sending positions

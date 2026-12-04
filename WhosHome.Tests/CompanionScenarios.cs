@@ -176,4 +176,27 @@ public class CompanionScenarios
         Assert.Equal(1, (await harness.ViewOfAsync(rosa)).TogetherGroup);
         Assert.Equal(["Rosa"], (await harness.ViewOfAsync(alaina)).TogetherWith);
     }
+
+    [Fact]
+    public async Task A_repeated_fix_does_not_split_a_shared_drive()
+    {
+        // Replayed from a drive on 2026-12-03. One phone uploaded a fix a second time, 13 seconds
+        // after taking it, by which point the other phone's newest fix was 180 m further on. The
+        // repeat had moved 0 m from itself, read as stopped, and split them for ten seconds.
+        await using PresenceHarness harness = await PresenceHarness.StartAsync();
+        Person sevano = await harness.AddPersonAsync("Sevano");
+
+        await harness.FixAsync(20_000, speedMetersPerSecond: 15);
+        harness.Advance(TimeSpan.FromSeconds(6));
+        await harness.FixForAsync(sevano, 20_090, speedMetersPerSecond: 15);
+        harness.Advance(TimeSpan.FromSeconds(6));
+        await harness.FixForAsync(sevano, 20_180, speedMetersPerSecond: 15);
+        harness.Advance(TimeSpan.FromSeconds(1));
+        await harness.FixAsync(20_000, speedMetersPerSecond: 15, recordedAgo: TimeSpan.FromSeconds(13));
+
+        PresenceView mine = await harness.ViewOfAsync(harness.Person);
+
+        Assert.True(mine.IsMoving);
+        Assert.Equal(["Sevano"], mine.TogetherWith);
+    }
 }

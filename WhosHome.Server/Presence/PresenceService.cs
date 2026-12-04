@@ -15,11 +15,17 @@ public class PresenceService(
 {
     private readonly WhosHomeOptions _options = options.Value;
 
+    /// <summary>A phone clock running fast stamps a fix after it arrived, so the original of a
+    /// repeated fix can have been received slightly before its own timestamp. Phones here have run
+    /// seconds fast, never minutes.</summary>
+    private static readonly TimeSpan ResendClockSlack = TimeSpan.FromMinutes(5);
+
     /// <summary>
     /// Records a report, computing and storing the distance. The raw fix overwrites the one on
-    /// the person rather than being appended anywhere, so nothing accumulates.
+    /// the person rather than being appended anywhere, so nothing accumulates. Returns null for a
+    /// fix already recorded, which counts as contact and nothing more.
     /// </summary>
-    public async Task<RecordedReport> RecordAsync(
+    public async Task<RecordedReport?> RecordAsync(
         Person person,
         double latitude,
         double longitude,
@@ -31,6 +37,22 @@ public class PresenceService(
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(person);
+
+        // The client resends a fix whose upload it could not confirm, with the same timestamp. A
+        // repeat has moved 0 m from itself, and a fix that went nowhere reads as stopped, so each
+        // one briefly took "On the move" off a card and split people driving together. It is
+        // proof the phone is alive and nothing else.
+        bool resent = await context.Reports.AnyAsync(
+            candidate => candidate.PersonId == person.Id
+                && candidate.ReceivedUtc >= reportedUtc - ResendClockSlack
+                && candidate.ReportedUtc == reportedUtc,
+            cancellationToken);
+        if (resent)
+        {
+            person.LastSeenUtc = timeProvider.GetUtcNow();
+            await context.SaveChangesAsync(cancellationToken);
+            return null;
+        }
 
         double distanceMeters = GeoMath.DistanceMeters(
             latitude,
@@ -498,10 +520,6 @@ public class PresenceService(
         return movedMeters > _options.MovementThresholdMeters;
     }
 
-    /// <summary>
-    /// Speed between two fixes. Null when there is nothing to measure against, or when the two
-    /// arrived in the same instant, which would divide by zero and report an infinite speed.
-    /// </summary>
     private bool CheckedInSinceLastFix(Person person, PositionReport latest)
     {
         return person.LastCheckInUtc > latest.ReceivedUtc + _options.MovingClaimLifetime;
@@ -515,6 +533,10 @@ public class PresenceService(
         return reportedUtc < receivedUtc ? reportedUtc : receivedUtc;
     }
 
+    /// <summary>
+    /// Speed between two fixes. Null when there is nothing to measure against, or when the two
+    /// arrived in the same instant, which would divide by zero and report an infinite speed.
+    /// </summary>
     private static double? ComputeSpeed(double? movedMeters, DateTimeOffset? previousFixUtc, DateTimeOffset now)
     {
         if (movedMeters is null || previousFixUtc is null)

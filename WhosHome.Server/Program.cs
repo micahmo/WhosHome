@@ -238,7 +238,7 @@ app.MapMethods("/ingest", ["GET", "POST"], async (
         return Results.Ok();
     }
 
-    RecordedReport recorded = await presence.RecordAsync(
+    RecordedReport? recorded = await presence.RecordAsync(
         person,
         report.Latitude!.Value,
         report.Longitude!.Value,
@@ -251,6 +251,15 @@ app.MapMethods("/ingest", ["GET", "POST"], async (
 
     // Before the notification, so an open board is never behind the phone that buzzed.
     broadcaster.Signal();
+
+    if (recorded is null)
+    {
+        logger.LogInformation(
+            "Ignored a repeated fix from {Name}, device clock {Reported:o}.",
+            person.Name,
+            report.Timestamp);
+        return Results.Ok();
+    }
 
     logger.LogInformation(
         "Report from {Name}: {Distance:F0} m from home, {Previous} to {Current}, device clock {Reported:o}.",
