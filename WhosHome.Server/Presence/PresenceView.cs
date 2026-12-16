@@ -76,6 +76,10 @@ public sealed record PresenceView
     /// is empty.</summary>
     public int? TogetherGroup { get; init; }
 
+    /// <summary>How long this person has been out with their group, counted from their longest
+    /// current pairing. Null when <see cref="TogetherWith"/> is empty.</summary>
+    public double? TogetherSeconds { get; init; }
+
     public double? BatteryPercent { get; init; }
 
     /// <summary>Whether the phone was charging when it last reported. Null when the device did not

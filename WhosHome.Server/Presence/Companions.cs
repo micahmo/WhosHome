@@ -63,13 +63,16 @@ public static class Companions
 }
 
 /// <summary>What <see cref="Companions.Compare"/> needs from one person's latest fix.</summary>
+/// <param name="StoppedSinceUtc">When they arrived where they are stopped, or null while moving. Only
+/// dates a meeting; <see cref="Companions.Compare"/> does not use it.</param>
 public readonly record struct CompanionFix(
     double Latitude,
     double Longitude,
     DateTimeOffset TakenUtc,
     bool Stopped,
     double SpeedMetersPerSecond,
-    double AccuracyMeters);
+    double AccuracyMeters,
+    DateTimeOffset? StoppedSinceUtc = null);
 
 /// <summary>
 /// The last verdict for each pair, used while their fixes cannot be compared. Without it, a shared
@@ -79,11 +82,21 @@ public readonly record struct CompanionFix(
 /// </summary>
 public sealed class CompanionMemory
 {
-    private readonly ConcurrentDictionary<(int, int), bool> _verdicts = new();
+    private readonly ConcurrentDictionary<(int, int), DateTimeOffset?> _verdicts = new();
 
-    public bool Recall(int a, int b) => _verdicts.TryGetValue(Key(a, b), out bool together) && together;
+    /// <summary>Whether the pair were last judged together.</summary>
+    public bool Recall(int a, int b) => Since(a, b) is not null;
 
-    public void Remember(int a, int b, bool together) => _verdicts[Key(a, b)] = together;
+    /// <summary>When the pair's current time together began, or null when they are not together.</summary>
+    public DateTimeOffset? Since(int a, int b) => _verdicts.TryGetValue(Key(a, b), out DateTimeOffset? since) ? since : null;
+
+    /// <summary>Records a verdict. A pair already together keeps the start it has; a pair newly
+    /// together starts at <paramref name="startedUtc"/>.</summary>
+    public void Remember(int a, int b, bool together, DateTimeOffset startedUtc) =>
+        _verdicts.AddOrUpdate(
+            Key(a, b),
+            _ => together ? startedUtc : null,
+            (_, since) => together ? since ?? startedUtc : null);
 
     public void Forget(int a, int b) => _verdicts.TryRemove(Key(a, b), out _);
 

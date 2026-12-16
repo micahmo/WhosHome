@@ -71,6 +71,33 @@ export function formatDwell(seconds: number | null): string {
 }
 
 /**
+ * A duration short enough for the "together" chip: "24 min", "2 hr", "3 days". Empty under a minute,
+ * when the chip says only "together" rather than "together under a minute".
+ */
+export function formatShortDuration(seconds: number | null): string {
+  if (seconds === null) {
+    return ''
+  }
+
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 1) {
+    return ''
+  }
+
+  if (minutes < 60) {
+    return `${minutes} min`
+  }
+
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) {
+    return `${hours} hr`
+  }
+
+  const days = Math.round(hours / 24)
+  return days === 1 ? '1 day' : `${days} days`
+}
+
+/**
  * Below this, a duration is easier to read than a clock time and the timestamp is just noise.
  * Above it, "for 14 hours" stops telling you whether that began last evening or overnight.
  */

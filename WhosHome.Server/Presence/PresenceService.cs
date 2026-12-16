@@ -280,7 +280,7 @@ public class PresenceService(
             fixes.Add(CompanionFixFor(person, latest, view));
         }
 
-        return GroupCompanions(views, fixes);
+        return GroupCompanions(views, fixes, now);
     }
 
     /// <summary>
@@ -310,7 +310,10 @@ public class PresenceService(
             TakenAt(latest.ReportedUtc, latest.ReceivedUtc),
             stopped,
             latest.SpeedMetersPerSecond ?? 0,
-            latest.AccuracyMeters ?? 0);
+            latest.AccuracyMeters ?? 0,
+            // When they arrived this time, not the stop's resumed start: someone who stepped away and
+            // came back was apart from anyone there in between.
+            stopped ? person.StationaryAnchoredUtc ?? person.StationarySinceUtc : null);
     }
 
     /// <summary>
@@ -319,9 +322,10 @@ public class PresenceService(
     /// board order, by their first member, so a group keeps its number, and the card its color, while
     /// other people come and go.
     /// </summary>
-    private List<PresenceView> GroupCompanions(List<PresenceView> views, List<CompanionFix?> fixes)
+    private List<PresenceView> GroupCompanions(List<PresenceView> views, List<CompanionFix?> fixes, DateTimeOffset now)
     {
         int[] root = Enumerable.Range(0, views.Count).ToArray();
+        DateTimeOffset?[] togetherSince = new DateTimeOffset?[views.Count];
         int Find(int index) => root[index] == index ? index : root[index] = Find(root[index]);
 
         for (int i = 0; i < views.Count; i++)
@@ -337,20 +341,19 @@ public class PresenceService(
                     continue;
                 }
 
-                bool together;
                 if (Companions.Compare(first, second) is { } verdict)
                 {
-                    together = verdict;
-                    companions.Remember(a, b, together);
-                }
-                else
-                {
-                    together = companions.Recall(a, b);
+                    companions.Remember(a, b, verdict, MetUtc(first, second));
                 }
 
-                if (together)
+                if (companions.Since(a, b) is { } since)
                 {
                     root[Find(j)] = Find(i);
+
+                    // Each card counts from its own longest pairing, so someone who joins a pair
+                    // later shows their own time, not the pair's.
+                    togetherSince[i] = togetherSince[i] is { } earlierI && earlierI < since ? earlierI : since;
+                    togetherSince[j] = togetherSince[j] is { } earlierJ && earlierJ < since ? earlierJ : since;
                 }
             }
         }
@@ -380,11 +383,30 @@ public class PresenceService(
                 groupNumbers[Find(i)] = number;
             }
 
-            grouped.Add(views[i] with { TogetherWith = others, TogetherGroup = number });
+            grouped.Add(views[i] with
+            {
+                TogetherWith = others,
+                TogetherGroup = number,
+                TogetherSeconds = togetherSince[i] is { } since
+                    ? Math.Max(0, (now - since).TotalSeconds)
+                    : null,
+            });
         }
 
         return grouped;
     }
+
+    /// <summary>
+    /// When a pair first judged together began being together, as best their fixes can say. Two
+    /// people stopped in one place have been together since the later of them arrived, which also
+    /// holds after a restart has wiped <see cref="CompanionMemory"/>. Otherwise the later of the two
+    /// fixes is the first evidence there is. A pair already together keeps its earlier start, so a
+    /// shared drive that ends at a shared stop counts from the drive.
+    /// </summary>
+    private static DateTimeOffset MetUtc(CompanionFix first, CompanionFix second) =>
+        first.StoppedSinceUtc is { } a && second.StoppedSinceUtc is { } b
+            ? (a > b ? a : b)
+            : (first.TakenUtc > second.TakenUtc ? first.TakenUtc : second.TakenUtc);
 
     /// <summary>
     /// The drive-home estimate carried from an earlier fix, for when the newest one has none because

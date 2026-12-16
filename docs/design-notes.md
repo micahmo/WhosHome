@@ -343,6 +343,16 @@ not to compare, and they are numbered in board order by their first member, whic
 group's color steady while other people come and go. On the card it is a small tag beside the name
 rather than another line: a hint, not information anyone needs to read.
 
+The tag carries how long, "together 24 min", counted per pair from when the pair was first judged
+together and kept while the verdict holds, so a shared drive that ends at a shared stop counts from
+the drive. The start is dated from the fixes rather than from when the board happened to be read: two
+people stopped in one place have been together since the later of them arrived there, and otherwise
+the later of the two fixes is the first evidence. "Arrived" means this time, not a stop clock resumed
+from the morning: someone who stepped away and came back was apart from anyone there in between. That
+also makes a restart cheap, since two people stopped together get their meeting time back from their
+anchors. A card in a group counts from its own longest pairing, so someone who joins later shows their
+own time. Under a minute the tag says only "together".
+
 ## Ignoring positions that cannot be trusted
 
 Every report carries the accuracy the device claims. Anything worse than `MaxAccuracyMeters` is

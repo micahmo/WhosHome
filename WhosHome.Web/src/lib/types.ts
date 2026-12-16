@@ -39,6 +39,8 @@ export interface PresenceView {
   togetherWith: string[]
   /** Which group of people out together this is, from zero in board order, for the chip's color. */
   togetherGroup: number | null
+  /** How long they have been out together. Null when togetherWith is empty. */
+  togetherSeconds: number | null
   batteryPercent: number | null
   /** Whether the phone was charging. Null when the device did not say. */
   isCharging: boolean | null
