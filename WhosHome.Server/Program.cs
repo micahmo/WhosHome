@@ -169,6 +169,18 @@ app.Use(async (httpContext, next) =>
             httpContext.Request.Path,
             result.Failure?.Message ?? "no ticket");
     }
+    else if (HttpMethods.IsGet(httpContext.Request.Method)
+        && httpContext.Request.Path == "/api/session"
+        && !httpContext.Request.Cookies.ContainsKey("whoshome.session")
+        && !httpContext.Request.Cookies.ContainsKey("whoshome.admin"))
+    {
+        // The other way to land on the sign-in screen: the phone has no cookie at all, because it
+        // lost it or never had one. Only the app's opening question, and not from an admin browser,
+        // which asks it every time without being anyone.
+        httpContext.RequestServices.GetRequiredService<ILogger<Program>>().LogWarning(
+            "The app opened with no session cookie on {Device}.",
+            DeviceKind(httpContext.Request.Headers.UserAgent.ToString()));
+    }
 
     await next();
 });
@@ -1055,6 +1067,22 @@ static string ClientKey(HttpContext context)
     }
 
     return context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+}
+
+static string DeviceKind(string userAgent)
+{
+    // Enough to tell whose phone it probably was without logging the full agent string.
+    if (userAgent.Contains("iPhone", StringComparison.Ordinal) || userAgent.Contains("iPad", StringComparison.Ordinal))
+    {
+        return "an iPhone";
+    }
+
+    if (userAgent.Contains("Android", StringComparison.Ordinal))
+    {
+        return "an Android phone";
+    }
+
+    return userAgent.Length == 0 ? "a client with no user agent" : "a browser";
 }
 
 static string GenerateDeviceId()

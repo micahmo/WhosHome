@@ -903,7 +903,8 @@ o'clock, answerable only from Home Assistant's history of what it polled. So the
 change rather than each state, which is a handful of lines a day and never a position:
 
 - Signing in: a code made, used or refused, and a sign-out. A session cookie the server refuses is a
-  warning, so "were we signed out?" has an answer: no warning means the server turned nobody away.
+  warning, and so is the app opening with no cookie at all, which the phone did rather than the
+  server. Between them every sign-in screen has a line: no line means nobody was turned away.
 - Together: a pair coming together, parting with the distance and gap between their fixes, or ending
   because one got home or went quiet.
 - The stop clock resuming on coming back, with when the stop began and how long they were gone.
