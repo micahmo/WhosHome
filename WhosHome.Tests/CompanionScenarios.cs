@@ -273,4 +273,46 @@ public class CompanionScenarios
 
         Assert.Null((await harness.ViewOfAsync(harness.Person)).TogetherSeconds);
     }
+
+    // ---- The log ----
+
+    [Fact]
+    public async Task Coming_together_and_parting_are_logged_once_each()
+    {
+        // The log is the record of when people were together; the board keeps none.
+        await using PresenceHarness harness = await PresenceHarness.StartAsync();
+        Person sevano = await harness.AddPersonAsync("Sevano");
+
+        await harness.FixAsync(20_000, speedMetersPerSecond: 0);
+        await harness.FixForAsync(sevano, 20_020, speedMetersPerSecond: 0);
+        _ = await harness.ViewOfAsync(harness.Person);
+        _ = await harness.ViewOfAsync(harness.Person);
+        harness.Advance(TimeSpan.FromMinutes(30));
+        await harness.FixForAsync(sevano, 30_000, speedMetersPerSecond: 0);
+        _ = await harness.ViewOfAsync(harness.Person);
+        await harness.FixAsync(0, speedMetersPerSecond: 0);
+        _ = await harness.ViewOfAsync(harness.Person);
+
+        string[] lines = [.. harness.Log.Lines.Where(line => line.Contains("Sevano"))];
+
+        Assert.Equal(2, lines.Length);
+        Assert.StartsWith("Test and Sevano are together, 20 m apart", lines[0]);
+        Assert.Matches(@"^Test and Sevano are apart: \d+ m between fixes \d+ s apart, stopped and stopped\.$", lines[1]);
+    }
+
+    [Fact]
+    public async Task Getting_home_ends_a_together_in_the_log()
+    {
+        await using PresenceHarness harness = await PresenceHarness.StartAsync();
+        Person sevano = await harness.AddPersonAsync("Sevano");
+
+        await harness.FixAsync(20_000, speedMetersPerSecond: 0);
+        await harness.FixForAsync(sevano, 20_020, speedMetersPerSecond: 0);
+        _ = await harness.ViewOfAsync(harness.Person);
+        harness.Advance(TimeSpan.FromMinutes(30));
+        await harness.FixAsync(0, speedMetersPerSecond: 0);
+        _ = await harness.ViewOfAsync(harness.Person);
+
+        Assert.Contains("Test and Sevano are no longer together: Test got home.", harness.Log.Lines);
+    }
 }

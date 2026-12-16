@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
   import {
     ApiError,
+    checkSession,
     getNotificationPreferences,
     getPresence,
     getSession,
@@ -23,6 +24,10 @@
   let people = $state<PresenceView[]>([])
   let starting = $state(true)
   let error = $state('')
+
+  // The first sign-in check went unanswered. Shown instead of the code screen, and retried by the
+  // same timer, focus and reconnect that refresh the board.
+  let unreachable = $state(false)
 
   // Held here rather than in NotifyToggle because the bells live on the board cards.
   let preferences = $state<NotificationPreference[]>([])
@@ -54,26 +59,45 @@
     // computed by the server and only change when the board is fetched again.
     const timer = setInterval(refresh, refreshIntervalMs)
     window.addEventListener('focus', refresh)
+    window.addEventListener('online', refresh)
 
     return () => {
       clearInterval(timer)
       window.removeEventListener('focus', refresh)
+      window.removeEventListener('online', refresh)
       stream?.close()
     }
   })
 
   async function start() {
     try {
-      session = await getSession()
-      // Asked even when signed in, because being a member and being an admin are independent.
-      // Skipping it when a session exists is what left the admin page unreachable from the board
-      // on the one browser most likely to be both.
-      admin = await isAdmin()
-      await refresh()
-      connect()
+      await signInCheck()
     } finally {
       starting = false
     }
+  }
+
+  async function signInCheck() {
+    const check = await checkSession()
+    if (check.kind === 'unreachable') {
+      unreachable = true
+      return
+    }
+
+    unreachable = false
+    session = check.kind === 'signedIn' ? check.session : null
+
+    // Asked even when signed in, because being a member and being an admin are independent.
+    // Skipping it when a session exists is what left the admin page unreachable from the board
+    // on the one browser most likely to be both.
+    try {
+      admin = await isAdmin()
+    } catch {
+      // The board still loads for a member; the Admin link waits for the next open.
+    }
+
+    await refresh()
+    connect()
   }
 
   /**
@@ -127,6 +151,11 @@
   }
 
   async function refresh() {
+    if (unreachable) {
+      await signInCheck()
+      return
+    }
+
     if (!canView) {
       return
     }
@@ -210,6 +239,11 @@
 <main>
   {#if starting}
     <p class="muted">Loading...</p>
+  {:else if unreachable}
+    <p class="muted">
+      {navigator.onLine ? "Can't reach the server." : 'Offline.'} Trying again when you're back.
+    </p>
+    <button class="link" onclick={refresh}>Try now</button>
   {:else if !canView}
     <Login {onSignedIn} />
   {:else}

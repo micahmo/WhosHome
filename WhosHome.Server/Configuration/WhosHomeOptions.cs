@@ -131,7 +131,7 @@ public class WhosHomeOptions
     /// Conservative for now; it can be tightened once real acknowledgement gaps are measured.</summary>
     public TimeSpan SubscriptionDeadAfter { get; set; } = TimeSpan.FromDays(30);
 
-    /// <summary>Base URL of a self-hosted OSRM instance, for example http://172.18.0.74:5000.
+    /// <summary>Base URL of a self-hosted OSRM instance, for example http://osrm:5000.
     /// Leave unset to skip travel times entirely and show straight-line distance only.</summary>
     public string? OsrmBaseUrl { get; set; }
 

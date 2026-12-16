@@ -895,6 +895,27 @@ one file whose name stays the same while its content changes. The server marks i
 every cached copy has to check with us before it is used. The browser already bypasses its own HTTP
 cache when checking for a new worker, so this is only about caches in between.
 
+## Answering "what happened?" from the log
+
+The board keeps no history on purpose: one position per person, overwritten, and together verdicts held
+only in memory. That left questions about the day, such as whether two people were together at three
+o'clock, answerable only from Home Assistant's history of what it polled. So the log records each
+change rather than each state, which is a handful of lines a day and never a position:
+
+- Signing in: a code made, used or refused, and a sign-out. A session cookie the server refuses is a
+  warning, so "were we signed out?" has an answer: no warning means the server turned nobody away.
+- Together: a pair coming together, parting with the distance and gap between their fixes, or ending
+  because one got home or went quiet.
+- The stop clock resuming on coming back, with when the stop began and how long they were gone.
+
+### Signed out, or just not answered
+
+The app asked the server who it was signed in as on opening, and treated any failure as "nobody".
+No signal, a dropped request or a tunnel error all showed the sign-in screen to someone whose
+session was still good, and two people asked for codes they did not need within an afternoon. Only
+a 401 means signed out now. Anything else shows "can't reach the server" and asks again on the
+board's own timer, on returning to the app, and when the connection comes back.
+
 ## Endpoints
 
 | Endpoint | Auth | Purpose |

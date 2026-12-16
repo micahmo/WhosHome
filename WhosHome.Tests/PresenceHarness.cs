@@ -34,8 +34,10 @@ internal sealed class PresenceHarness : IAsyncDisposable
         PresenceService service,
         FakeTimeProvider clock,
         Person person,
-        WhosHomeOptions options)
+        WhosHomeOptions options,
+        ListLogger<PresenceService> log)
     {
+        Log = log;
         _connection = connection;
         _context = context;
         Service = service;
@@ -51,6 +53,9 @@ internal sealed class PresenceHarness : IAsyncDisposable
     public Person Person { get; }
 
     public WhosHomeOptions Options { get; }
+
+    /// <summary>What the service logged, for scenarios about the log itself.</summary>
+    public ListLogger<PresenceService> Log { get; }
 
     public static async Task<PresenceHarness> StartAsync(Action<WhosHomeOptions>? configure = null)
     {
@@ -92,13 +97,15 @@ internal sealed class PresenceHarness : IAsyncDisposable
         context.People.Add(person);
         await context.SaveChangesAsync();
 
+        ListLogger<PresenceService> log = new();
         return new PresenceHarness(
             connection,
             context,
-            new PresenceService(context, routing, wrapped, clock, new CompanionMemory()),
+            new PresenceService(context, routing, wrapped, clock, new CompanionMemory(), log),
             clock,
             person,
-            options);
+            options,
+            log);
     }
 
     /// <summary>A position report, given as a distance north of home in metres. <paramref

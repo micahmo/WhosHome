@@ -11,7 +11,8 @@ public class PresenceService(
     OsrmClient routing,
     IOptions<WhosHomeOptions> options,
     TimeProvider timeProvider,
-    CompanionMemory companions)
+    CompanionMemory companions,
+    ILogger<PresenceService> logger)
 {
     private readonly WhosHomeOptions _options = options.Value;
 
@@ -126,8 +127,8 @@ public class PresenceService(
                     person.PreviousStopLatitude.Value,
                     person.PreviousStopLongitude.Value)
                     <= _options.MovementThresholdMeters + (accuracyMeters ?? 0);
-            (double? backLatitude, double? backLongitude, DateTimeOffset? backSince) =
-                (person.PreviousStopLatitude, person.PreviousStopLongitude, person.PreviousStopSinceUtc);
+            (double? backLatitude, double? backLongitude, DateTimeOffset? backSince, DateTimeOffset? leftUtc) =
+                (person.PreviousStopLatitude, person.PreviousStopLongitude, person.PreviousStopSinceUtc, person.PreviousStopLeftUtc);
 
             // The stop being left, if it was one worth coming back to. Remembered after the check
             // above, so leaving a short stop on the way back does not erase the long one.
@@ -161,6 +162,11 @@ public class PresenceService(
 
             if (returning)
             {
+                logger.LogInformation(
+                    "Resumed {Name}'s stop from {Since:h:mm tt} after {Away:F0} min away.",
+                    person.Name,
+                    backSince!.Value.ToLocalTime(),
+                    (takenUtc - leftUtc!.Value).TotalMinutes);
                 person.StationarySinceUtc = backSince;
                 person.StationaryLatitude = backLatitude;
                 person.StationaryLongitude = backLongitude;
@@ -335,15 +341,56 @@ public class PresenceService(
                 int a = views[i].PersonId;
                 int b = views[j].PersonId;
 
+                bool wasTogether = companions.Recall(a, b);
+
                 if (fixes[i] is not { } first || fixes[j] is not { } second)
                 {
                     companions.Forget(a, b);
+                    if (wasTogether)
+                    {
+                        logger.LogInformation(
+                            "{First} and {Second} are no longer together: {Reason}.",
+                            views[i].Name,
+                            views[j].Name,
+                            WhyNotComparable(fixes[i] is null ? views[i] : views[j]));
+                    }
+
                     continue;
                 }
 
                 if (Companions.Compare(first, second) is { } verdict)
                 {
                     companions.Remember(a, b, verdict, MetUtc(first, second));
+                    if (verdict != wasTogether)
+                    {
+                        // Distances and times only, like every other line here: never coordinates.
+                        double apartMeters = GeoMath.DistanceMeters(
+                            first.Latitude,
+                            first.Longitude,
+                            second.Latitude,
+                            second.Longitude);
+                        double gapSeconds = Math.Abs((first.TakenUtc - second.TakenUtc).TotalSeconds);
+                        if (verdict)
+                        {
+                            logger.LogInformation(
+                                "{First} and {Second} are together, {Apart:F0} m apart, since {Since:h:mm tt}.",
+                                views[i].Name,
+                                views[j].Name,
+                                apartMeters,
+                                companions.Since(a, b)!.Value.ToLocalTime());
+                        }
+                        else
+                        {
+                            logger.LogInformation(
+                                "{First} and {Second} are apart: {Apart:F0} m between fixes {Gap:F0} s apart, {FirstState} and {SecondState}.",
+                                views[i].Name,
+                                views[j].Name,
+                                apartMeters,
+                                gapSeconds,
+                                first.Stopped ? "stopped" : "moving",
+                                second.Stopped ? "stopped" : "moving");
+                        }
+                    }
                 }
 
                 if (companions.Since(a, b) is { } since)
@@ -395,6 +442,14 @@ public class PresenceService(
 
         return grouped;
     }
+
+    /// <summary>Why someone's card cannot be compared with anyone's, for the log.</summary>
+    private static string WhyNotComparable(PresenceView view) => view switch
+    {
+        { State: PresenceState.Home } => $"{view.Name} got home",
+        { IsStale: true } => $"{view.Name}'s phone went quiet",
+        _ => $"{view.Name} has no usable position",
+    };
 
     /// <summary>
     /// When a pair first judged together began being together, as best their fixes can say. Two

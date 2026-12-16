@@ -681,6 +681,7 @@ public class PresenceScenarios
         PresenceView view = await harness.ViewAsync();
 
         Assert.Equal(arrived, view.StationarySinceUtc);
+        Assert.Single(harness.Log.Lines, line => line.StartsWith("Resumed Test's stop from ") && line.EndsWith(" after 16 min away."));
     }
 
     [Fact]

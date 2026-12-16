@@ -46,9 +46,32 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 // ---- Member session ----
 
-/** Returns the signed-in person, or null when there is no valid session. */
+/** Returns the signed-in person, or null when there is no valid session. Throws when the server
+ * could not be asked, which is not the same answer: see {@link checkSession}. */
 export async function getSession(): Promise<Session | null> {
   return orNullOn401(() => request<Session>('/api/session'))
+}
+
+/**
+ * What the app knows about its sign-in after asking. Three answers, not two: only the server saying
+ * 401 means signed out. No signal, a dropped request or a tunnel error means the question went
+ * unanswered, and treating that as signed out sent people to the code screen with a session that
+ * was still good, so they asked for a code they did not need.
+ */
+export type SessionCheck =
+  | { kind: 'signedIn'; session: Session }
+  | { kind: 'signedOut' }
+  | { kind: 'unreachable' }
+
+export async function checkSession(
+  ask: () => Promise<Session | null> = getSession,
+): Promise<SessionCheck> {
+  try {
+    const session = await ask()
+    return session === null ? { kind: 'signedOut' } : { kind: 'signedIn', session }
+  } catch {
+    return { kind: 'unreachable' }
+  }
 }
 
 export function signIn(code: string): Promise<Session> {

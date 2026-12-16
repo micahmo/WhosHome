@@ -153,6 +153,26 @@ app.UseStaticFiles(new StaticFileOptions
 });
 app.UseRateLimiter();
 app.UseAuthentication();
+
+// A phone that sends a session cookie the server will not accept has been signed out by the server,
+// which is a different thing from the app failing to ask. Logged so "did we get signed out?" has an
+// answer: no line means the server never turned anyone away. Rare by nature, since the app stops
+// asking once it is shown the sign-in screen.
+app.Use(async (httpContext, next) =>
+{
+    if (httpContext.Request.Cookies.ContainsKey("whoshome.session")
+        && httpContext.User.Identity?.IsAuthenticated != true)
+    {
+        AuthenticateResult result = await httpContext.AuthenticateAsync(AuthSchemes.Member);
+        httpContext.RequestServices.GetRequiredService<ILogger<Program>>().LogWarning(
+            "Refused a session cookie on {Path}: {Reason}.",
+            httpContext.Request.Path,
+            result.Failure?.Message ?? "no ticket");
+    }
+
+    await next();
+});
+
 app.UseAuthorization();
 
 // Deliberately loud. Without a home location every distance is measured from a point in the Gulf
@@ -498,11 +518,13 @@ app.MapPost("/api/session", async (
     WhosHomeContext context,
     IOptions<WhosHomeOptions> options,
     TimeProvider timeProvider,
+    ILogger<Program> logger,
     CancellationToken cancellationToken) =>
 {
     string code = (body.Code ?? string.Empty).Trim();
     if (code.Length == 0)
     {
+        logger.LogInformation("Refused an empty sign-in code.");
         return Results.Unauthorized();
     }
 
@@ -513,8 +535,16 @@ app.MapPost("/api/session", async (
             candidate => candidate.LoginCode == code,
             cancellationToken);
 
-    if (person is null || person.LoginCodeExpiresUtc is null || person.LoginCodeExpiresUtc < now)
+    // Never the code itself: a log line is not the place for a credential, even a spent one.
+    if (person is null)
     {
+        logger.LogInformation("Refused a sign-in code that matches nobody.");
+        return Results.Unauthorized();
+    }
+
+    if (person.LoginCodeExpiresUtc is null || person.LoginCodeExpiresUtc < now)
+    {
+        logger.LogInformation("Refused an expired sign-in code for {Name}.", person.Name);
         return Results.Unauthorized();
     }
 
@@ -539,6 +569,7 @@ app.MapPost("/api/session", async (
         principal,
         new AuthenticationProperties { IsPersistent = true });
 
+    logger.LogInformation("{Name} signed in with a code.", person.Name);
     return Results.Ok(new { personId = person.Id, name = person.Name });
 }).RequireRateLimiting(SignInPolicy);
 
@@ -548,8 +579,13 @@ app.MapGet("/api/session", (ClaimsPrincipal user) => Results.Ok(new
     name = user.FindFirstValue(ClaimTypes.Name),
 })).RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = AuthSchemes.Member });
 
-app.MapDelete("/api/session", async (HttpContext httpContext) =>
+app.MapDelete("/api/session", async (HttpContext httpContext, ILogger<Program> logger) =>
 {
+    if (httpContext.User.FindFirstValue(ClaimTypes.Name) is { } name)
+    {
+        logger.LogInformation("{Name} signed out.", name);
+    }
+
     await httpContext.SignOutAsync(AuthSchemes.Member);
     return Results.NoContent();
 });
@@ -854,6 +890,7 @@ app.MapPost("/api/people/{id:int}/code", async (
     WhosHomeContext context,
     IOptions<WhosHomeOptions> options,
     TimeProvider timeProvider,
+    ILogger<Program> logger,
     CancellationToken cancellationToken) =>
 {
     WhosHomeOptions current = options.Value;
@@ -879,6 +916,10 @@ app.MapPost("/api/people/{id:int}/code", async (
     person.SetupTokenExpiresUtc = expiresUtc;
 
     await context.SaveChangesAsync(cancellationToken);
+    logger.LogInformation(
+        "Made a sign-in code for {Name}, good until {Expires:MMM d h:mm tt}.",
+        person.Name,
+        expiresUtc.ToLocalTime());
 
     return Results.Ok(new
     {
