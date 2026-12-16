@@ -147,6 +147,33 @@ that number by two minutes. Knowing when a stop began that we did not witness is
 problem. A phone that kept taking fixes and held them is not that problem, since the fixes say when
 the stop began; see [A backlog is dated by the phone](#a-backlog-is-dated-by-the-phone).
 
+### Coming back resumes the stop
+
+A day at work is one place to anyone looking at the board, but not to the stop clock. A walk to lunch,
+or a quick trip to another site, goes just past `MovementThresholdMeters` and restarts it. Twelve days
+of fixes held twenty such trips: someone settled for an hour or more, gone for between one minute and
+two hours, then back at the same spot, and every time the card dropped from hours to "under a minute".
+The plainest: at one site from 8:30, sixteen minutes at another site 622 m away at 2:31, back at 2:47,
+and a card that had said six hours said one minute.
+
+A wider threshold was the obvious fix and the wrong one. At 500 m it still restarted on every lunch
+drive, which went two to twenty-eight kilometers, and it would have hidden fifty-four real moves to
+somewhere nearby, the next shop over or a neighbor's house, by counting them as the place before.
+
+So the person keeps one more spot: the last stop that lasted `ResumableStop` and that they left. A new
+stop within the threshold of it, allowing for the fix's accuracy, within `ResumeWithin` of leaving,
+resumes its clock instead of starting one. "Back" is the same test as "still here", applied to the old
+anchor. Anywhere else, a short stop, or a long absence still starts fresh. While they are away the card
+shows the trip as before; only the return changes.
+
+Home never counts, nor anywhere within the threshold of its radius. Home has its own timer, and a phone
+coming home often reports first from just outside the radius: the first replay resumed seven stops
+that way, one of them eighty-two hours old, on someone pulling into the driveway. Without them the
+replay resumed fourteen stops, all at work or similar, including two trips out from one site in a day.
+
+The held drive estimate is bounded by when the anchor was set, not by the resumed start, since fixes
+taken while they were away were taken somewhere else and their drive times belong there.
+
 ### Running out of evidence is not the same as stopping
 
 A dwell is claimed only when the latest report itself said the device was not moving. Not when

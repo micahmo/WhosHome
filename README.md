@@ -91,9 +91,10 @@ off silently, which otherwise means someone waiting on you to mint them a link.
 ## How it works
 
 A phone reports its position. The server works out the distance from home, stores that number, and
-throws the coordinates away. Two coordinate pairs exist per person, both overwritten as they change:
-the last fix, so routing has somewhere to measure from, and the spot the "been here this long" clock
-is counting from. Nothing accumulates, so there is no location history to leak, and the read API
+throws the coordinates away. Three coordinate pairs exist per person, all overwritten as they change:
+the last fix, so routing has somewhere to measure from, the spot the "been here this long" clock is
+counting from, and the last place away from home they stayed an hour or more, so coming back to it picks that clock
+up again. Nothing accumulates, so there is no location history to leak, and the read API
 returns distances and durations only.
 
 Distance from home decides everything: which of the three states someone is in, and which
@@ -130,6 +131,8 @@ fields empty.
 | `MovingClaimLifetime` | 6 min | How long "on the move" is believed after the report that said so |
 | `MovementThresholdMeters` | 200 | How far you must go for it to count as a new place, restarting the stop clock |
 | `DwellDebounce` | 2 min | How long a stop must last before the card says how long it has lasted |
+| `ResumableStop` | 1 h | How long a stop must have lasted for coming back to it to pick its clock up again |
+| `ResumeWithin` | 2 h | How long someone can be away from such a stop and still pick its clock up again |
 | `ReportRetention` | 30 d | How long stored distances are kept |
 | `DatabasePath` | `/data/whoshome.db` | Must be on the mounted volume |
 | `SignInCodeLifetime` | 24 h | How long a setup link and its code last |

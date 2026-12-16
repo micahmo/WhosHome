@@ -659,4 +659,122 @@ public class PresenceScenarios
         Assert.Null(view.TravelSeconds);
         Assert.False(view.TravelEstimateHeld);
     }
+
+    // ---- Coming back ----
+
+    [Fact]
+    public async Task Coming_back_to_a_long_stop_resumes_its_clock()
+    {
+        // Replayed from 2026-12-08: at one site from 8:30, a 16-minute trip to another site 622 m
+        // away at 2:31, then back. The card went from six hours to "under a minute".
+        await using PresenceHarness harness = await PresenceHarness.StartAsync();
+
+        await harness.FixAsync(20_000, speedMetersPerSecond: 0);
+        DateTimeOffset arrived = harness.Clock.GetUtcNow();
+        harness.Advance(TimeSpan.FromHours(6));
+        await harness.FixAsync(20_622, speedMetersPerSecond: 8);
+        harness.Advance(TimeSpan.FromMinutes(8));
+        await harness.FixAsync(20_622, speedMetersPerSecond: 0);
+        harness.Advance(TimeSpan.FromMinutes(8));
+        await harness.FixAsync(20_000, speedMetersPerSecond: 0);
+
+        PresenceView view = await harness.ViewAsync();
+
+        Assert.Equal(arrived, view.StationarySinceUtc);
+    }
+
+    [Fact]
+    public async Task Coming_back_to_a_short_stop_starts_a_new_one()
+    {
+        // Twenty minutes at a shop is not somewhere anyone has settled.
+        await using PresenceHarness harness = await PresenceHarness.StartAsync();
+
+        await harness.FixAsync(20_000, speedMetersPerSecond: 0);
+        harness.Advance(TimeSpan.FromMinutes(20));
+        await harness.FixAsync(20_622, speedMetersPerSecond: 8);
+        harness.Advance(TimeSpan.FromMinutes(10));
+        await harness.FixAsync(20_000, speedMetersPerSecond: 0);
+        DateTimeOffset back = harness.Clock.GetUtcNow();
+        harness.Advance(harness.Options.DwellDebounce);
+
+        PresenceView view = await harness.ViewAsync();
+
+        Assert.Equal(back, view.StationarySinceUtc);
+    }
+
+    [Fact]
+    public async Task Coming_back_after_a_long_absence_starts_a_new_stop()
+    {
+        await using PresenceHarness harness = await PresenceHarness.StartAsync();
+
+        await harness.FixAsync(20_000, speedMetersPerSecond: 0);
+        harness.Advance(TimeSpan.FromHours(3));
+        await harness.FixAsync(25_000, speedMetersPerSecond: 15);
+        harness.Advance(harness.Options.ResumeWithin + TimeSpan.FromMinutes(1));
+        await harness.FixAsync(20_000, speedMetersPerSecond: 0);
+        DateTimeOffset back = harness.Clock.GetUtcNow();
+        harness.Advance(harness.Options.DwellDebounce);
+
+        PresenceView view = await harness.ViewAsync();
+
+        Assert.Equal(back, view.StationarySinceUtc);
+    }
+
+    [Fact]
+    public async Task Settling_somewhere_new_nearby_still_starts_a_new_stop()
+    {
+        // The next shop over is a different place, whoever was where before.
+        await using PresenceHarness harness = await PresenceHarness.StartAsync();
+
+        await harness.FixAsync(20_000, speedMetersPerSecond: 0);
+        harness.Advance(TimeSpan.FromHours(3));
+        await harness.FixAsync(20_400, speedMetersPerSecond: 0);
+        DateTimeOffset moved = harness.Clock.GetUtcNow();
+        harness.Advance(TimeSpan.FromMinutes(30));
+        await harness.FixAsync(20_400, speedMetersPerSecond: 0);
+
+        PresenceView view = await harness.ViewAsync();
+
+        Assert.Equal(moved, view.StationarySinceUtc);
+    }
+
+    [Fact]
+    public async Task Coming_back_does_not_borrow_a_drive_time_from_the_trip()
+    {
+        // The clock resumes from the morning, but the estimate routed at the other site was a drive
+        // from there, not from here.
+        await using PresenceHarness harness = await PresenceHarness.StartAsync();
+
+        await harness.FixAsync(20_000, speedMetersPerSecond: 0);
+        harness.Advance(TimeSpan.FromHours(3));
+        await harness.FixAsync(20_622, speedMetersPerSecond: 0);
+        await harness.RouteLastFixAsync(travelSeconds: 300, travelMeters: 3_000);
+        harness.Advance(TimeSpan.FromMinutes(15));
+        await harness.FixAsync(20_000, speedMetersPerSecond: 0);
+
+        PresenceView view = await harness.ViewAsync();
+
+        Assert.Null(view.TravelSeconds);
+        Assert.False(view.TravelEstimateHeld);
+    }
+
+    [Fact]
+    public async Task Coming_home_does_not_resume_the_last_time_at_home()
+    {
+        // A phone coming home often reports first from just outside the radius. That fix must not
+        // pick up the days-old clock from the last time they were here.
+        await using PresenceHarness harness = await PresenceHarness.StartAsync();
+
+        await harness.FixAsync(0, speedMetersPerSecond: 0);
+        harness.Advance(TimeSpan.FromHours(20));
+        await harness.FixAsync(5_000, speedMetersPerSecond: 15);
+        harness.Advance(TimeSpan.FromMinutes(40));
+        await harness.FixAsync(harness.Options.HomeRadiusMeters + 20, speedMetersPerSecond: 0);
+        DateTimeOffset back = harness.Clock.GetUtcNow();
+        harness.Advance(harness.Options.DwellDebounce);
+
+        PresenceView view = await harness.ViewAsync();
+
+        Assert.Equal(back, view.StationarySinceUtc);
+    }
 }

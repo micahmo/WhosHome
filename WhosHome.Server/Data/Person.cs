@@ -90,6 +90,28 @@ public class Person
 
     public double? StationaryLongitude { get; set; }
 
+    /// <summary>When the current anchor was set. The same as <see cref="StationarySinceUtc"/> except
+    /// after someone comes back to a stop, when the clock resumes from the stop's original start but
+    /// everything measured at this spot, like a held drive estimate, must still begin at the return.
+    /// Null on rows written before it existed, which then fall back to the stop's start.</summary>
+    public DateTimeOffset? StationaryAnchoredUtc { get; set; }
+
+    /// <summary>
+    /// The last stop that lasted <see cref="Configuration.WhosHomeOptions.ResumableStop"/> or longer
+    /// and that they then left, kept so coming back to it within
+    /// <see cref="Configuration.WhosHomeOptions.ResumeWithin"/> picks its clock up again. Overwritten
+    /// by the next such stop, like the anchor, so it never becomes a history.
+    /// </summary>
+    public double? PreviousStopLatitude { get; set; }
+
+    public double? PreviousStopLongitude { get; set; }
+
+    /// <summary>When the stop in <see cref="PreviousStopLatitude"/> began.</summary>
+    public DateTimeOffset? PreviousStopSinceUtc { get; set; }
+
+    /// <summary>When they left the stop in <see cref="PreviousStopLatitude"/>.</summary>
+    public DateTimeOffset? PreviousStopLeftUtc { get; set; }
+
     /// <summary>When the previous position arrived, as opposed to the previous contact of any kind.
     /// Needed to turn a distance between two fixes into a speed for devices that report none.</summary>
     public DateTimeOffset? LastFixUtc { get; set; }

@@ -79,6 +79,15 @@ public class WhosHomeOptions
     /// immediately. Set above the longest pause nobody would call a stop.</summary>
     public TimeSpan DwellDebounce { get; set; } = TimeSpan.FromMinutes(2);
 
+    /// <summary>How long a stop must have lasted for coming back to it to resume its clock. Long
+    /// enough that only somewhere someone has settled, like work, counts; a quick errand does not.</summary>
+    public TimeSpan ResumableStop { get; set; } = TimeSpan.FromHours(1);
+
+    /// <summary>How long someone can be away from a <see cref="ResumableStop"/> and still resume its
+    /// clock on coming back. Covers a lunch run or a trip to another site; a longer absence starts a
+    /// new stop.</summary>
+    public TimeSpan ResumeWithin { get; set; } = TimeSpan.FromHours(2);
+
     /// <summary>How long derived reports are kept before deletion.</summary>
     public TimeSpan ReportRetention { get; set; } = TimeSpan.FromDays(30);
 

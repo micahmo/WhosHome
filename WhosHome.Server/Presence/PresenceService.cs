@@ -110,9 +110,69 @@ public class PresenceService(
         // during the outage would lose everything up to the upload.
         if (person.StationarySinceUtc is null || metersFromAnchor is null || hasRelocated)
         {
-            person.StationarySinceUtc = takenUtc;
-            person.StationaryLatitude = latitude;
-            person.StationaryLongitude = longitude;
+            // Coming back to somewhere they had settled resumes that stop rather than starting a new
+            // one. A walk to lunch or a quick trip to another site took someone just past the
+            // threshold and restarted a clock that had been running all day, so a card read
+            // "stopped for under a minute" for someone who had been at work since half past eight.
+            // "Back" uses the same test as "still here": within the threshold of the old anchor,
+            // allowing for this fix's accuracy.
+            bool returning = person.PreviousStopLatitude is not null
+                && person.PreviousStopLongitude is not null
+                && person.PreviousStopSinceUtc is not null
+                && takenUtc - person.PreviousStopLeftUtc <= _options.ResumeWithin
+                && GeoMath.DistanceMeters(
+                    latitude,
+                    longitude,
+                    person.PreviousStopLatitude.Value,
+                    person.PreviousStopLongitude.Value)
+                    <= _options.MovementThresholdMeters + (accuracyMeters ?? 0);
+            (double? backLatitude, double? backLongitude, DateTimeOffset? backSince) =
+                (person.PreviousStopLatitude, person.PreviousStopLongitude, person.PreviousStopSinceUtc);
+
+            // The stop being left, if it was one worth coming back to. Remembered after the check
+            // above, so leaving a short stop on the way back does not erase the long one.
+            //
+            // Never home, or anywhere close enough to be mistaken for it. Home has its own timer, and
+            // a phone coming home often reports first from just outside the radius, which would read
+            // "stopped for three days" on someone pulling into the driveway.
+            if (person.StationarySinceUtc is { } leavingSince
+                && person.StationaryLatitude is { } leavingLatitude
+                && person.StationaryLongitude is { } leavingLongitude
+                && takenUtc - leavingSince >= _options.ResumableStop
+                && GeoMath.DistanceMeters(
+                    leavingLatitude,
+                    leavingLongitude,
+                    _options.HomeLatitude,
+                    _options.HomeLongitude)
+                    > _options.HomeRadiusMeters + _options.MovementThresholdMeters)
+            {
+                person.PreviousStopLatitude = person.StationaryLatitude;
+                person.PreviousStopLongitude = person.StationaryLongitude;
+                person.PreviousStopSinceUtc = leavingSince;
+                person.PreviousStopLeftUtc = takenUtc;
+            }
+            else if (returning)
+            {
+                person.PreviousStopLatitude = null;
+                person.PreviousStopLongitude = null;
+                person.PreviousStopSinceUtc = null;
+                person.PreviousStopLeftUtc = null;
+            }
+
+            if (returning)
+            {
+                person.StationarySinceUtc = backSince;
+                person.StationaryLatitude = backLatitude;
+                person.StationaryLongitude = backLongitude;
+            }
+            else
+            {
+                person.StationarySinceUtc = takenUtc;
+                person.StationaryLatitude = latitude;
+                person.StationaryLongitude = longitude;
+            }
+
+            person.StationaryAnchoredUtc = takenUtc;
         }
 
         // Dated by the device, like the notification for the same crossing, so a phone that
@@ -357,7 +417,9 @@ public class PresenceService(
             return null;
         }
 
-        DateTimeOffset anchor = person.StationarySinceUtc.Value;
+        // From when this anchor was set rather than from the stop's start: after a return the clock
+        // resumes from the morning, but fixes taken while they were away were taken somewhere else.
+        DateTimeOffset anchor = person.StationaryAnchoredUtc ?? person.StationarySinceUtc.Value;
         PositionReport? lastRouted = await context.Reports
             .AsNoTracking()
             .Where(report => report.PersonId == person.Id

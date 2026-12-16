@@ -134,6 +134,18 @@ namespace WhosHome.Server.Data.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("TEXT");
 
+                    b.Property<double?>("PreviousStopLatitude")
+                        .HasColumnType("REAL");
+
+                    b.Property<long?>("PreviousStopLeftUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double?>("PreviousStopLongitude")
+                        .HasColumnType("REAL");
+
+                    b.Property<long?>("PreviousStopSinceUtc")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("SetupToken")
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
@@ -142,6 +154,9 @@ namespace WhosHome.Server.Data.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("StationaryAnchoredUtc")
                         .HasColumnType("INTEGER");
 
                     b.Property<double?>("StationaryLatitude")
