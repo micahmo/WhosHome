@@ -348,10 +348,20 @@ together and kept while the verdict holds, so a shared drive that ends at a shar
 the drive. The start is dated from the fixes rather than from when the board happened to be read: two
 people stopped in one place have been together since the later of them arrived there, and otherwise
 the later of the two fixes is the first evidence. "Arrived" means this time, not a stop clock resumed
-from the morning: someone who stepped away and came back was apart from anyone there in between. That
-also makes a restart cheap, since two people stopped together get their meeting time back from their
-anchors. A card in a group counts from its own longest pairing, so someone who joins later shows their
-own time. Under a minute the tag says only "together".
+from the morning: someone who stepped away and came back was apart from anyone there in between. A
+card in a group counts from its own longest pairing, so someone who joins later shows their own time.
+Under a minute the tag says only "together".
+
+Two things used to start the time over when nothing had really changed. A single bad fix that put one
+phone a few hundred meters off parted the pair for seconds, and that reset an afternoon together to
+zero; on the day this was noticed, an 8-second split moved one pair's start from 10:30 AM to 3:07 PM.
+So a pair judged together again within `TogetherGrace` of parting keeps the start they parted from.
+Ten minutes forgives a bad fix or someone moving the car, and a real parting, such as one of them
+going to a different shop, is longer than that. Getting home or a phone going quiet ends the pair with
+no grace, as before. The other was a restart: the start lived only in memory, and a reboot sent the
+board back to whatever the fixes could show, which for a shared drive that ended at a shared stop is
+only the stop. Each pair's start, and the parting the grace period needs, is now a row in the database,
+written only when a pair meets, parts or ends, and read once when the server starts.
 
 ## Ignoring positions that cannot be trusted
 
@@ -897,16 +907,17 @@ cache when checking for a new worker, so this is only about caches in between.
 
 ## Answering "what happened?" from the log
 
-The board keeps no history on purpose: one position per person, overwritten, and together verdicts held
-only in memory. That left questions about the day, such as whether two people were together at three
+The board keeps no history on purpose: one position per person, overwritten, and for each pair only
+whether they are together now. That left questions about the day, such as whether two people were together at three
 o'clock, answerable only from Home Assistant's history of what it polled. So the log records each
 change rather than each state, which is a handful of lines a day and never a position:
 
 - Signing in: a code made, used or refused, and a sign-out. A session cookie the server refuses is a
   warning, and so is the app opening with no cookie at all, which the phone did rather than the
   server. Between them every sign-in screen has a line: no line means nobody was turned away.
-- Together: a pair coming together, parting with the distance and gap between their fixes, or ending
-  because one got home or went quiet.
+- Together: a pair coming together, parting with the distance and gap between their fixes, coming
+  back together within the grace period (with how long the split lasted), or ending because one got
+  home or went quiet.
 - The stop clock resuming on coming back, with when the stop began and how long they were gone.
 
 ### Signed out, or just not answered

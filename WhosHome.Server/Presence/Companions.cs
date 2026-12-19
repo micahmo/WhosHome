@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-
 namespace WhosHome.Server.Presence;
 
 /// <summary>
@@ -74,31 +72,141 @@ public readonly record struct CompanionFix(
     double AccuracyMeters,
     DateTimeOffset? StoppedSinceUtc = null);
 
+/// <summary>What changed for a pair when the board looked at them again.</summary>
+public enum CompanionChange
+{
+    /// <summary>Nothing worth logging or saving.</summary>
+    None,
+
+    /// <summary>Newly together.</summary>
+    Met,
+
+    /// <summary>Together again within the grace period, keeping the time together they had.</summary>
+    Rejoined,
+
+    /// <summary>No longer together.</summary>
+    Parted,
+}
+
+/// <summary>One pair's state: when their time together began, and, after they part, when they
+/// parted and from what start, for the grace period.</summary>
+public readonly record struct CompanionState(
+    DateTimeOffset? SinceUtc,
+    DateTimeOffset? PartedUtc = null,
+    DateTimeOffset? PartedFromSinceUtc = null);
+
 /// <summary>
-/// The last verdict for each pair, used while their fixes cannot be compared. Without it, a shared
-/// drive would flicker apart whenever one phone went quiet for a minute while the other kept
-/// reporting. Held in memory only: after a restart, a pair starts apart until their fixes can next be
-/// compared, which for anyone stopped is immediately.
+/// The board's last verdict on each pair, so a pair stays together through fixes that cannot be
+/// compared, and keeps when their time together began. The database holds a copy (see
+/// <see cref="Data.CompanionPair"/>) that is loaded once after a restart; every transition is
+/// decided here, under one lock, so it is logged and saved exactly once even when several board
+/// streams look at the same moment.
 /// </summary>
 public sealed class CompanionMemory
 {
-    private readonly ConcurrentDictionary<(int, int), DateTimeOffset?> _verdicts = new();
+    private readonly Lock _lock = new();
+    private readonly Dictionary<(int, int), CompanionState> _pairs = [];
+
+    /// <summary>Whether the saved pairs have been loaded since the server started.</summary>
+    public bool IsLoaded { get; private set; }
+
+    /// <summary>Seeds the memory from the database. Only the first call counts, so two streams
+    /// starting at once cannot load over pairs the other has already moved on.</summary>
+    public void Load(IEnumerable<(int A, int B, CompanionState State)> saved)
+    {
+        lock (_lock)
+        {
+            if (IsLoaded)
+            {
+                return;
+            }
+
+            foreach ((int a, int b, CompanionState state) in saved)
+            {
+                _pairs[Key(a, b)] = state;
+            }
+
+            IsLoaded = true;
+        }
+    }
 
     /// <summary>Whether the pair were last judged together.</summary>
     public bool Recall(int a, int b) => Since(a, b) is not null;
 
     /// <summary>When the pair's current time together began, or null when they are not together.</summary>
-    public DateTimeOffset? Since(int a, int b) => _verdicts.TryGetValue(Key(a, b), out DateTimeOffset? since) ? since : null;
+    public DateTimeOffset? Since(int a, int b)
+    {
+        lock (_lock)
+        {
+            return _pairs.TryGetValue(Key(a, b), out CompanionState state) ? state.SinceUtc : null;
+        }
+    }
 
-    /// <summary>Records a verdict. A pair already together keeps the start it has; a pair newly
-    /// together starts at <paramref name="startedUtc"/>.</summary>
-    public void Remember(int a, int b, bool together, DateTimeOffset startedUtc) =>
-        _verdicts.AddOrUpdate(
-            Key(a, b),
-            _ => together ? startedUtc : null,
-            (_, since) => together ? since ?? startedUtc : null);
+    /// <summary>The pair's whole state, for saving, or null when there is nothing to keep.</summary>
+    public CompanionState? StateOf(int a, int b)
+    {
+        lock (_lock)
+        {
+            return _pairs.TryGetValue(Key(a, b), out CompanionState state) ? state : null;
+        }
+    }
 
-    public void Forget(int a, int b) => _verdicts.TryRemove(Key(a, b), out _);
+    /// <summary>
+    /// Records a verdict made from fixes taken up to <paramref name="observedUtc"/>. A pair already
+    /// together keeps the start it has. A pair newly together starts at <paramref name="startedUtc"/>,
+    /// unless they parted no more than <paramref name="grace"/> before, in which case the split is
+    /// forgiven and they keep the start they parted from.
+    /// </summary>
+    public CompanionChange Remember(
+        int a,
+        int b,
+        bool together,
+        DateTimeOffset startedUtc,
+        DateTimeOffset observedUtc,
+        TimeSpan grace)
+    {
+        lock (_lock)
+        {
+            (int, int) key = Key(a, b);
+            _pairs.TryGetValue(key, out CompanionState state);
 
-    private static (int, int) Key(int a, int b) => a < b ? (a, b) : (b, a);
+            if (together)
+            {
+                if (state.SinceUtc is not null)
+                {
+                    return CompanionChange.None;
+                }
+
+                if (state is { PartedUtc: { } parted, PartedFromSinceUtc: { } previous }
+                    && observedUtc - parted <= grace)
+                {
+                    _pairs[key] = new CompanionState(previous);
+                    return CompanionChange.Rejoined;
+                }
+
+                _pairs[key] = new CompanionState(startedUtc);
+                return CompanionChange.Met;
+            }
+
+            if (state.SinceUtc is { } since)
+            {
+                _pairs[key] = new CompanionState(null, observedUtc, since);
+                return CompanionChange.Parted;
+            }
+
+            return CompanionChange.None;
+        }
+    }
+
+    /// <summary>Drops the pair entirely, with no grace: someone got home or their phone went quiet.
+    /// Returns what was there, so the caller can log the end and delete the saved row.</summary>
+    public CompanionState? Forget(int a, int b)
+    {
+        lock (_lock)
+        {
+            return _pairs.Remove(Key(a, b), out CompanionState state) ? state : null;
+        }
+    }
+
+    public static (int, int) Key(int a, int b) => a < b ? (a, b) : (b, a);
 }

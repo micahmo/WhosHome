@@ -286,7 +286,69 @@ public class PresenceService(
             fixes.Add(CompanionFixFor(person, latest, view));
         }
 
-        return GroupCompanions(views, fixes, now);
+        if (!companions.IsLoaded)
+        {
+            List<CompanionPair> saved = await context.CompanionPairs.AsNoTracking().ToListAsync(cancellationToken);
+            companions.Load(saved.Select(pair => (
+                pair.FirstPersonId,
+                pair.SecondPersonId,
+                new CompanionState(pair.TogetherSinceUtc, pair.PartedUtc, pair.PartedFromSinceUtc))));
+        }
+
+        List<(int A, int B)> changed = [];
+        List<PresenceView> grouped = GroupCompanions(views, fixes, now, changed);
+        if (changed.Count > 0)
+        {
+            await SaveCompanionsAsync(changed, cancellationToken);
+        }
+
+        return grouped;
+    }
+
+    /// <summary>
+    /// Writes the pairs whose state changed to the database, so a restart picks up where the board
+    /// left off. Only transitions get here, a few a day, never every board refresh. A failure is
+    /// logged and otherwise ignored: the board is already right in memory, and the next transition
+    /// writes the pair again.
+    /// </summary>
+    private async Task SaveCompanionsAsync(List<(int A, int B)> changed, CancellationToken cancellationToken)
+    {
+        try
+        {
+            foreach ((int a, int b) in changed)
+            {
+                (int first, int second) = CompanionMemory.Key(a, b);
+                CompanionPair? row = await context.CompanionPairs.SingleOrDefaultAsync(
+                    pair => pair.FirstPersonId == first && pair.SecondPersonId == second,
+                    cancellationToken);
+
+                if (companions.StateOf(a, b) is not { } state)
+                {
+                    if (row is not null)
+                    {
+                        context.CompanionPairs.Remove(row);
+                    }
+
+                    continue;
+                }
+
+                if (row is null)
+                {
+                    row = new CompanionPair { FirstPersonId = first, SecondPersonId = second };
+                    context.CompanionPairs.Add(row);
+                }
+
+                row.TogetherSinceUtc = state.SinceUtc;
+                row.PartedUtc = state.PartedUtc;
+                row.PartedFromSinceUtc = state.PartedFromSinceUtc;
+            }
+
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception)
+        {
+            logger.LogWarning(exception, "Could not save who is together; the board is unaffected.");
+        }
     }
 
     /// <summary>
@@ -328,7 +390,11 @@ public class PresenceService(
     /// board order, by their first member, so a group keeps its number, and the card its color, while
     /// other people come and go.
     /// </summary>
-    private List<PresenceView> GroupCompanions(List<PresenceView> views, List<CompanionFix?> fixes, DateTimeOffset now)
+    private List<PresenceView> GroupCompanions(
+        List<PresenceView> views,
+        List<CompanionFix?> fixes,
+        DateTimeOffset now,
+        List<(int A, int B)> changed)
     {
         int[] root = Enumerable.Range(0, views.Count).ToArray();
         DateTimeOffset?[] togetherSince = new DateTimeOffset?[views.Count];
@@ -341,18 +407,19 @@ public class PresenceService(
                 int a = views[i].PersonId;
                 int b = views[j].PersonId;
 
-                bool wasTogether = companions.Recall(a, b);
-
                 if (fixes[i] is not { } first || fixes[j] is not { } second)
                 {
-                    companions.Forget(a, b);
-                    if (wasTogether)
+                    if (companions.Forget(a, b) is { } forgotten)
                     {
-                        logger.LogInformation(
-                            "{First} and {Second} are no longer together: {Reason}.",
-                            views[i].Name,
-                            views[j].Name,
-                            WhyNotComparable(fixes[i] is null ? views[i] : views[j]));
+                        changed.Add((a, b));
+                        if (forgotten.SinceUtc is not null)
+                        {
+                            logger.LogInformation(
+                                "{First} and {Second} are no longer together: {Reason}.",
+                                views[i].Name,
+                                views[j].Name,
+                                WhyNotComparable(fixes[i] is null ? views[i] : views[j]));
+                        }
                     }
 
                     continue;
@@ -360,9 +427,20 @@ public class PresenceService(
 
                 if (Companions.Compare(first, second) is { } verdict)
                 {
-                    companions.Remember(a, b, verdict, MetUtc(first, second));
-                    if (verdict != wasTogether)
+                    DateTimeOffset observedUtc = first.TakenUtc > second.TakenUtc ? first.TakenUtc : second.TakenUtc;
+                    DateTimeOffset? partedUtc = companions.StateOf(a, b)?.PartedUtc;
+                    CompanionChange change = companions.Remember(
+                        a,
+                        b,
+                        verdict,
+                        MetUtc(first, second),
+                        observedUtc,
+                        _options.TogetherGrace);
+
+                    if (change != CompanionChange.None)
                     {
+                        changed.Add((a, b));
+
                         // Distances and times only, like every other line here: never coordinates.
                         double apartMeters = GeoMath.DistanceMeters(
                             first.Latitude,
@@ -370,25 +448,35 @@ public class PresenceService(
                             second.Latitude,
                             second.Longitude);
                         double gapSeconds = Math.Abs((first.TakenUtc - second.TakenUtc).TotalSeconds);
-                        if (verdict)
+                        switch (change)
                         {
-                            logger.LogInformation(
-                                "{First} and {Second} are together, {Apart:F0} m apart, since {Since:h:mm tt}.",
-                                views[i].Name,
-                                views[j].Name,
-                                apartMeters,
-                                companions.Since(a, b)!.Value.ToLocalTime());
-                        }
-                        else
-                        {
-                            logger.LogInformation(
-                                "{First} and {Second} are apart: {Apart:F0} m between fixes {Gap:F0} s apart, {FirstState} and {SecondState}.",
-                                views[i].Name,
-                                views[j].Name,
-                                apartMeters,
-                                gapSeconds,
-                                first.Stopped ? "stopped" : "moving",
-                                second.Stopped ? "stopped" : "moving");
+                            case CompanionChange.Met:
+                                logger.LogInformation(
+                                    "{First} and {Second} are together, {Apart:F0} m apart, since {Since:h:mm tt}.",
+                                    views[i].Name,
+                                    views[j].Name,
+                                    apartMeters,
+                                    companions.Since(a, b)!.Value.ToLocalTime());
+                                break;
+                            case CompanionChange.Rejoined:
+                                logger.LogInformation(
+                                    "{First} and {Second} are together again after {Split:F0} s apart, {Apart:F0} m apart; still together since {Since:h:mm tt}.",
+                                    views[i].Name,
+                                    views[j].Name,
+                                    (observedUtc - partedUtc!.Value).TotalSeconds,
+                                    apartMeters,
+                                    companions.Since(a, b)!.Value.ToLocalTime());
+                                break;
+                            case CompanionChange.Parted:
+                                logger.LogInformation(
+                                    "{First} and {Second} are apart: {Apart:F0} m between fixes {Gap:F0} s apart, {FirstState} and {SecondState}.",
+                                    views[i].Name,
+                                    views[j].Name,
+                                    apartMeters,
+                                    gapSeconds,
+                                    first.Stopped ? "stopped" : "moving",
+                                    second.Stopped ? "stopped" : "moving");
+                                break;
                         }
                     }
                 }
@@ -453,8 +541,7 @@ public class PresenceService(
 
     /// <summary>
     /// When a pair first judged together began being together, as best their fixes can say. Two
-    /// people stopped in one place have been together since the later of them arrived, which also
-    /// holds after a restart has wiped <see cref="CompanionMemory"/>. Otherwise the later of the two
+    /// people stopped in one place have been together since the later of them arrived. Otherwise the later of the two
     /// fixes is the first evidence there is. A pair already together keeps its earlier start, so a
     /// shared drive that ends at a shared stop counts from the drive.
     /// </summary>

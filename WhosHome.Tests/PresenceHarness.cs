@@ -27,11 +27,12 @@ internal sealed class PresenceHarness : IAsyncDisposable
 
     private readonly SqliteConnection _connection;
     private readonly WhosHomeContext _context;
+    private readonly Func<PresenceService> _createService;
 
     private PresenceHarness(
         SqliteConnection connection,
         WhosHomeContext context,
-        PresenceService service,
+        Func<PresenceService> createService,
         FakeTimeProvider clock,
         Person person,
         WhosHomeOptions options,
@@ -40,13 +41,21 @@ internal sealed class PresenceHarness : IAsyncDisposable
         Log = log;
         _connection = connection;
         _context = context;
-        Service = service;
+        _createService = createService;
+        Service = createService();
         Clock = clock;
         Person = person;
         Options = options;
     }
 
-    public PresenceService Service { get; }
+    public PresenceService Service { get; private set; }
+
+    /// <summary>A server restart: a fresh service with empty memory over the same database, as
+    /// after an update or a reboot.</summary>
+    public void Restart() => Service = _createService();
+
+    /// <summary>How many pairs the database is keeping.</summary>
+    public Task<int> SavedPairCountAsync() => _context.CompanionPairs.CountAsync();
 
     public FakeTimeProvider Clock { get; }
 
@@ -101,7 +110,7 @@ internal sealed class PresenceHarness : IAsyncDisposable
         return new PresenceHarness(
             connection,
             context,
-            new PresenceService(context, routing, wrapped, clock, new CompanionMemory(), log),
+            () => new PresenceService(context, routing, wrapped, clock, new CompanionMemory(), log),
             clock,
             person,
             options,

@@ -88,6 +88,11 @@ public class WhosHomeOptions
     /// new stop.</summary>
     public TimeSpan ResumeWithin { get; set; } = TimeSpan.FromHours(2);
 
+    /// <summary>How soon two people who parted can be judged together again and keep the time
+    /// together they had. A split shorter than this is most often one bad fix, or someone moving the
+    /// car; a longer one starts their time together over.</summary>
+    public TimeSpan TogetherGrace { get; set; } = TimeSpan.FromMinutes(10);
+
     /// <summary>How long derived reports are kept before deletion.</summary>
     public TimeSpan ReportRetention { get; set; } = TimeSpan.FromDays(30);
 

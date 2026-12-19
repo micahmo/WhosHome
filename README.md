@@ -133,6 +133,7 @@ fields empty.
 | `DwellDebounce` | 2 min | How long a stop must last before the card says how long it has lasted |
 | `ResumableStop` | 1 h | How long a stop must have lasted for coming back to it to pick its clock up again |
 | `ResumeWithin` | 2 h | How long someone can be away from such a stop and still pick its clock up again |
+| `TogetherGrace` | 10 min | How soon two people who parted can be together again and keep their time together |
 | `ReportRetention` | 30 d | How long stored distances are kept |
 | `DatabasePath` | `/data/whoshome.db` | Must be on the mounted volume |
 | `SignInCodeLifetime` | 24 h | How long a setup link and its code last |

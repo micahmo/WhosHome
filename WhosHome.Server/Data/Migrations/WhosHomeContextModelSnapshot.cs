@@ -16,6 +16,37 @@ namespace WhosHome.Server.Data.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.10");
 
+            modelBuilder.Entity("WhosHome.Server.Data.CompanionPair", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("FirstPersonId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("PartedFromSinceUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("PartedUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SecondPersonId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("TogetherSinceUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SecondPersonId");
+
+                    b.HasIndex("FirstPersonId", "SecondPersonId")
+                        .IsUnique();
+
+                    b.ToTable("CompanionPairs");
+                });
+
             modelBuilder.Entity("WhosHome.Server.Data.DeviceSubscription", b =>
                 {
                     b.Property<int>("Id")
@@ -222,6 +253,25 @@ namespace WhosHome.Server.Data.Migrations
                     b.HasIndex("PersonId", "ReceivedUtc");
 
                     b.ToTable("Reports");
+                });
+
+            modelBuilder.Entity("WhosHome.Server.Data.CompanionPair", b =>
+                {
+                    b.HasOne("WhosHome.Server.Data.Person", "First")
+                        .WithMany()
+                        .HasForeignKey("FirstPersonId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("WhosHome.Server.Data.Person", "Second")
+                        .WithMany()
+                        .HasForeignKey("SecondPersonId")
+                        .OnDelete(DeleteBehavior.ClientCascade)
+                        .IsRequired();
+
+                    b.Navigation("First");
+
+                    b.Navigation("Second");
                 });
 
             modelBuilder.Entity("WhosHome.Server.Data.DeviceSubscription", b =>

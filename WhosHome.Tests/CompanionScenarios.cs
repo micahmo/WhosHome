@@ -265,6 +265,118 @@ public class CompanionScenarios
     }
 
     [Fact]
+    public async Task A_brief_split_keeps_the_time_together()
+    {
+        // The 3:07 PM case: one bad fix puts Sevano 10 km off for a few seconds. That is not two
+        // people parting, so their hour together should survive it.
+        await using PresenceHarness harness = await PresenceHarness.StartAsync();
+        Person sevano = await harness.AddPersonAsync("Sevano");
+
+        await harness.FixAsync(20_000, speedMetersPerSecond: 0);
+        await harness.FixForAsync(sevano, 20_020, speedMetersPerSecond: 0);
+        _ = await harness.ViewOfAsync(harness.Person);
+        harness.Advance(TimeSpan.FromHours(1));
+        await harness.FixAsync(20_000, speedMetersPerSecond: 0);
+        await harness.FixForAsync(sevano, 30_000, speedMetersPerSecond: 0);
+        Assert.Empty((await harness.ViewOfAsync(harness.Person)).TogetherWith);
+        harness.Advance(TimeSpan.FromSeconds(8));
+        await harness.FixForAsync(sevano, 20_020, speedMetersPerSecond: 0);
+
+        PresenceView mine = await harness.ViewOfAsync(harness.Person);
+
+        Assert.Equal(["Sevano"], mine.TogetherWith);
+        Assert.Equal(TimeSpan.FromSeconds(3608).TotalSeconds, mine.TogetherSeconds!.Value, precision: 0);
+    }
+
+    [Fact]
+    public async Task A_split_longer_than_the_grace_starts_the_time_over()
+    {
+        await using PresenceHarness harness = await PresenceHarness.StartAsync();
+        Person sevano = await harness.AddPersonAsync("Sevano");
+
+        await harness.FixAsync(20_000, speedMetersPerSecond: 0);
+        await harness.FixForAsync(sevano, 20_020, speedMetersPerSecond: 0);
+        _ = await harness.ViewOfAsync(harness.Person);
+        harness.Advance(TimeSpan.FromHours(1));
+        await harness.FixAsync(20_000, speedMetersPerSecond: 0);
+        await harness.FixForAsync(sevano, 30_000, speedMetersPerSecond: 0);
+        _ = await harness.ViewOfAsync(harness.Person);
+        harness.Advance(harness.Options.TogetherGrace + TimeSpan.FromMinutes(1));
+        await harness.FixForAsync(sevano, 20_020, speedMetersPerSecond: 0);
+
+        PresenceView mine = await harness.ViewOfAsync(harness.Person);
+
+        Assert.Equal(["Sevano"], mine.TogetherWith);
+        Assert.Equal(0, mine.TogetherSeconds!.Value, precision: 0);
+    }
+
+    [Fact]
+    public async Task A_restart_keeps_the_time_together()
+    {
+        // A shared drive then a shared stop counts from the drive. After a restart, nothing in the
+        // fixes says when the drive began, so only the saved pair can keep it.
+        await using PresenceHarness harness = await PresenceHarness.StartAsync();
+        Person sevano = await harness.AddPersonAsync("Sevano");
+
+        await harness.FixAsync(5_000, speedMetersPerSecond: 25);
+        await harness.FixForAsync(sevano, 5_050, speedMetersPerSecond: 25);
+        _ = await harness.ViewOfAsync(harness.Person);
+        harness.Advance(TimeSpan.FromMinutes(15));
+        await harness.FixAsync(20_000, speedMetersPerSecond: 0);
+        await harness.FixForAsync(sevano, 20_020, speedMetersPerSecond: 0);
+        _ = await harness.ViewOfAsync(harness.Person);
+        harness.Advance(TimeSpan.FromMinutes(30));
+
+        harness.Restart();
+        await harness.FixAsync(20_000, speedMetersPerSecond: 0);
+
+        PresenceView mine = await harness.ViewOfAsync(harness.Person);
+
+        Assert.Equal(TimeSpan.FromMinutes(45).TotalSeconds, mine.TogetherSeconds!.Value, precision: 0);
+    }
+
+    [Fact]
+    public async Task A_restart_during_a_brief_split_still_forgives_it()
+    {
+        await using PresenceHarness harness = await PresenceHarness.StartAsync();
+        Person sevano = await harness.AddPersonAsync("Sevano");
+
+        await harness.FixAsync(20_000, speedMetersPerSecond: 0);
+        await harness.FixForAsync(sevano, 20_020, speedMetersPerSecond: 0);
+        _ = await harness.ViewOfAsync(harness.Person);
+        harness.Advance(TimeSpan.FromHours(1));
+        await harness.FixAsync(20_000, speedMetersPerSecond: 0);
+        await harness.FixForAsync(sevano, 30_000, speedMetersPerSecond: 0);
+        _ = await harness.ViewOfAsync(harness.Person);
+
+        harness.Restart();
+        harness.Advance(TimeSpan.FromMinutes(2));
+        await harness.FixForAsync(sevano, 20_020, speedMetersPerSecond: 0);
+
+        PresenceView mine = await harness.ViewOfAsync(harness.Person);
+
+        Assert.Equal(TimeSpan.FromMinutes(62).TotalSeconds, mine.TogetherSeconds!.Value, precision: 0);
+    }
+
+    [Fact]
+    public async Task Getting_home_forgets_the_saved_pair()
+    {
+        await using PresenceHarness harness = await PresenceHarness.StartAsync();
+        Person sevano = await harness.AddPersonAsync("Sevano");
+
+        await harness.FixAsync(20_000, speedMetersPerSecond: 0);
+        await harness.FixForAsync(sevano, 20_020, speedMetersPerSecond: 0);
+        _ = await harness.ViewOfAsync(harness.Person);
+        Assert.Equal(1, await harness.SavedPairCountAsync());
+
+        harness.Advance(TimeSpan.FromMinutes(30));
+        await harness.FixAsync(0, speedMetersPerSecond: 0);
+        _ = await harness.ViewOfAsync(harness.Person);
+
+        Assert.Equal(0, await harness.SavedPairCountAsync());
+    }
+
+    [Fact]
     public async Task Nobody_out_alone_has_a_time_together()
     {
         await using PresenceHarness harness = await PresenceHarness.StartAsync();
@@ -298,6 +410,31 @@ public class CompanionScenarios
         Assert.Equal(2, lines.Length);
         Assert.StartsWith("Test and Sevano are together, 20 m apart", lines[0]);
         Assert.Matches(@"^Test and Sevano are apart: \d+ m between fixes \d+ s apart, stopped and stopped\.$", lines[1]);
+    }
+
+    [Fact]
+    public async Task A_forgiven_split_is_logged_as_together_again()
+    {
+        await using PresenceHarness harness = await PresenceHarness.StartAsync();
+        Person sevano = await harness.AddPersonAsync("Sevano");
+
+        await harness.FixAsync(20_000, speedMetersPerSecond: 0);
+        await harness.FixForAsync(sevano, 20_020, speedMetersPerSecond: 0);
+        _ = await harness.ViewOfAsync(harness.Person);
+        harness.Advance(TimeSpan.FromHours(1));
+        await harness.FixAsync(20_000, speedMetersPerSecond: 0);
+        await harness.FixForAsync(sevano, 30_000, speedMetersPerSecond: 0);
+        _ = await harness.ViewOfAsync(harness.Person);
+        harness.Advance(TimeSpan.FromSeconds(8));
+        await harness.FixForAsync(sevano, 20_020, speedMetersPerSecond: 0);
+        _ = await harness.ViewOfAsync(harness.Person);
+
+        // Sevano coming back also resumes his stop, which is its own line.
+        string[] lines = [.. harness.Log.Lines.Where(line => line.StartsWith("Test and Sevano"))];
+
+        Assert.Equal(3, lines.Length);
+        Assert.StartsWith("Test and Sevano are apart:", lines[1]);
+        Assert.StartsWith("Test and Sevano are together again after 8 s apart, 20 m apart; still together since ", lines[2]);
     }
 
     [Fact]

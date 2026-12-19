@@ -13,6 +13,8 @@ public class WhosHomeContext(DbContextOptions<WhosHomeContext> options) : DbCont
 
     public DbSet<NotificationPreference> NotificationPreferences => Set<NotificationPreference>();
 
+    public DbSet<CompanionPair> CompanionPairs => Set<CompanionPair>();
+
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
         // SQLite has no native DateTimeOffset, and the default text mapping cannot be used in
@@ -59,6 +61,22 @@ public class WhosHomeContext(DbContextOptions<WhosHomeContext> options) : DbCont
             entity.HasOne(preference => preference.Subject)
                 .WithMany()
                 .HasForeignKey(preference => preference.SubjectPersonId)
+                .OnDelete(DeleteBehavior.ClientCascade);
+        });
+
+        modelBuilder.Entity<CompanionPair>(entity =>
+        {
+            entity.HasIndex(pair => new { pair.FirstPersonId, pair.SecondPersonId }).IsUnique();
+
+            // Removing either person removes the pair, with the same split as preferences above:
+            // SQLite will not accept two cascade paths into one table.
+            entity.HasOne(pair => pair.First)
+                .WithMany()
+                .HasForeignKey(pair => pair.FirstPersonId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(pair => pair.Second)
+                .WithMany()
+                .HasForeignKey(pair => pair.SecondPersonId)
                 .OnDelete(DeleteBehavior.ClientCascade);
         });
 
